@@ -3,6 +3,7 @@ import logging
 import re
 import shutil
 import shlex
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 
@@ -394,6 +395,46 @@ def run(test, params, env):
             "all additional disks to become online")
         LOG.info('disk status is %s', res)
 
+    def get_virsh_dumpxml_debug():
+        """
+        Run virsh dumpxml to capture raw VMX config in the debug output.
+        Returns the combined output.
+        """
+        pwd = vpx_passwd if src_uri_type != 'esx' else esxi_password
+        with tempfile.NamedTemporaryFile(
+                mode='w', prefix='v2v_vmx_auth_', suffix='.conf',
+                dir=data_dir.get_tmp_dir(), delete=False) as f:
+            f.write('[credentials-default]\nauthname=root\npassword=%s\n\n'
+                    '[auth-esx-default]\ncredentials=default\n\n'
+                    '[auth-vpx-default]\ncredentials=default\n' % pwd)
+            auth_conf = f.name
+        os.chmod(auth_conf, 0o600)
+        try:
+            cmd = ("LIBVIRT_DEBUG=1 LIBVIRT_AUTH_FILE='%s' "
+                   "virsh --connect '%s' dumpxml '%s' 2>&1"
+                   % (auth_conf, remote_uri, vm_name))
+            result = process.run(cmd, shell=True, ignore_status=True,
+                                 timeout=120)
+            return result.stdout_text
+        finally:
+            if os.path.exists(auth_conf):
+                os.unlink(auth_conf)
+
+    def check_vmx_encryption():
+        """
+        Verify source VM has encrypted disks by checking VMX config
+        from libvirt debug output for encryption.data/encryption.keySafe.
+        """
+        output = get_virsh_dumpxml_debug()
+        has_encryption = (
+            re.search(r'^encryption\.data =.*', output, re.MULTILINE) or
+            re.search(r'^encryption\.keySafe =.*', output, re.MULTILINE))
+        if not has_encryption:
+            test.fail('Pre-check failed: VM does not appear to have '
+                      'encrypted disks')
+        LOG.info('Pre-check passed: VM disk encryption confirmed '
+                 'via VMX config')
+
     def check_result(result, status_error):
         """
         Check virt-v2v command result
@@ -693,6 +734,8 @@ dnf -y install libvirt
                            "expected >= 80" % (vm_name, len(encoded)))
             LOG.info("VM name %r percent-encoded length: %d",
                      vm_name, len(encoded))
+        if 'vmware_encrypted_disk' in checkpoint:
+            check_vmx_encryption()
         if 'cpu_topology' in checkpoint:
             res_cpu_topology = ET.fromstring(raw_dumpxml.stdout_text).find(".//cpu/topology")
             if res_cpu_topology is None:
