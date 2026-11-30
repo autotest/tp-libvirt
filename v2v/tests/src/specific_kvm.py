@@ -65,7 +65,7 @@ def run(test, params, env):
     debug_kernel = 'debug_kernel' == checkpoint
     backup_list = ['fstab_label', 'fstab_uuid',
                    'blank_2nd_disk', 'only_net', 'only_br',
-                   'ubuntu_usr_partition']
+                   'ubuntu_usr_partition', 'fstab_double_comma']
     error_list = []
 
     # For VDDK
@@ -346,6 +346,22 @@ def run(test, params, env):
                          (mount_point, device))
         LOG.info('All fstab UUID entries verified successfully')
 
+    def customize_guest_disk(customize_cmd):
+        vmxml_obj = vm_xml.VMXML.new_from_inactive_dumpxml(vm_name)
+        disks = vmxml_obj.get_disk_all_by_expr('device==disk')
+        disk_path = list(disks.values())[0].find('source').get('file')
+        cmd = 'virt-customize -a %s %s' % (disk_path, customize_cmd)
+        LOG.info('Customizing guest disk: %s', cmd)
+        process.run(cmd, timeout=300)
+
+    def check_fstab_double_comma(checker):
+        session = checker.session
+        fstab_content = session.cmd_output('cat /etc/fstab')
+        LOG.info('fstab content after conversion:\n%s', fstab_content)
+        if ',,' not in fstab_content:
+            log_fail('Double comma entry not found in fstab after conversion')
+        LOG.info('Double comma fstab entry verified')
+
     def check_usr_partition(checker):
         """
         Check if /usr partition is preserved and mounted
@@ -557,6 +573,8 @@ def run(test, params, env):
                 check_fstab_uuid(vmchecker.checker)
             if checkpoint == 'ubuntu_usr_partition':
                 check_usr_partition(vmchecker.checker)
+            if checkpoint == 'fstab_double_comma':
+                check_fstab_double_comma(vmchecker.checker)
             # Merge 2 error lists
             error_list.extend(vmchecker.errors)
         log_check = utils_v2v.check_log(params, output)
@@ -701,6 +719,13 @@ def run(test, params, env):
             check_source_efi_xml(params['original_vmxml'], secure_boot=False)
         if checkpoint == 'debian_efi_os_ver_13':
             check_source_efi_xml(params['original_vmxml'], secure_boot=True)
+        if checkpoint == 'fstab_double_comma':
+            if params.get('backup_image_before_testing') != 'yes':
+                test.error('backup_image_before_testing must be enabled')
+            if params.get('restore_image_after_testing') != 'yes':
+                test.error('restore_image_after_testing must be enabled')
+            customize_guest_disk(
+                '--edit /etc/fstab:s/defaults/defaults,,/')
         v2v_result = utils_v2v.v2v_cmd(v2v_params)
         if v2v_params.get('new_name'):
             vm_name = params['main_vm'] = v2v_params['new_name']
