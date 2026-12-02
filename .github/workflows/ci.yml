@@ -9,7 +9,7 @@ on:
 
 jobs:
 
-  travis-check:
+  check:
 
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-24.04
@@ -22,19 +22,18 @@ jobs:
     steps:
       - run: echo "Job triggered by a ${{ github.event_name }} event on branch is ${{ github.ref }} in repository is ${{ github.repository }}"
       - name: Check out repository code
-        uses: actions/checkout@v2
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - name: Update pip
         run: pip install --upgrade pip
       - name: Install dependencies
         run: |
-         pip install sphinx${SPHINX_VERSION:+==$SPHINX_VERSION}
-         pip install -r requirements-travis.txt
+         pip install -r requirements-ci.txt
       - name: Run inspekt
         run: inspekt checkall --disable-style E501,E265,W601,W605,E402,E722,E741 --disable-lint W,R,C,E1002,E1101,E1103,E1120,F0401,I0011,E0601,E0606 --no-license-check
       - run: echo "This job's status is ${{ job.status }}."
