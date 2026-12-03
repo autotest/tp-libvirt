@@ -790,3 +790,52 @@ def setup_ovs_bridge_attrs(params, iface_attrs):
         LOG.debug(f"Configured OVS bridge: {netdst}")
         return True
     return False
+
+
+def setup_ovs_bridge(bridge_name, bridge_ip=None, bridge_netmask="24"):
+    """
+    Create OVS bridge if it doesn't exist, bring it up, and optionally
+    assign and validate an IP address on it.
+
+    :param bridge_name: name of the OVS bridge
+    :param bridge_ip: IP address to assign to the bridge (optional)
+    :param bridge_netmask: prefix length (e.g. "24")
+    :return: True if the bridge was created by this call, False if it pre-existed
+    """
+    bridge_created = False
+    if not utils_net.ovs_br_exists(bridge_name):
+        utils_net.add_ovs_bridge(bridge_name)
+        bridge_created = True
+    utils_net.bring_up_ifname(bridge_name)
+
+    if bridge_ip:
+        # Assign IP address if not already assigned
+        try:
+            utils_net.set_net_if_ip(bridge_name, f"{bridge_ip}/{bridge_netmask}")
+        except utils_net.IfChangeAddrError:
+            pass
+
+        # Validate that the network address is assigned
+        addrs = utils_net.get_net_if_addrs(bridge_name)
+        assigned_ips = addrs.get('ipv4', []) + addrs.get('ipv6', [])
+        if bridge_ip not in assigned_ips:
+            raise exceptions.TestError(
+                f"Failed to assign IP {bridge_ip} to OVS bridge {bridge_name}. "
+                f"Current IPs: {assigned_ips}"
+            )
+        LOG.debug(f"OVS bridge {bridge_name} is up with verified IP {bridge_ip}/{bridge_netmask}")
+    else:
+        LOG.debug(f"OVS bridge {bridge_name} is up")
+
+    return bridge_created
+
+
+def cleanup_ovs_bridge(bridge_name):
+    """
+    Delete OVS bridge if it exists.
+
+    :param bridge_name: name of the OVS bridge
+    """
+    if utils_net.ovs_br_exists(bridge_name):
+        utils_net.del_ovs_bridge(bridge_name)
+        LOG.debug(f"Deleted OVS bridge: {bridge_name}")
