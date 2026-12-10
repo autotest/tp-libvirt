@@ -394,6 +394,36 @@ def run(test, params, env):
             "all additional disks to become online")
         LOG.info('disk status is %s', res)
 
+    def check_vmx_encryption():
+        """
+        Verify source VM has encrypted disks by checking VMX config
+        from libvirt debug output for encryption.data/encryption.keySafe.
+        """
+        pwd = vpx_passwd if src_uri_type != 'esx' else esxi_password
+        auth_conf = os.path.join(data_dir.get_tmp_dir(), 'v2v_vmx_auth.conf')
+        with open(auth_conf, 'w') as f:
+            f.write('[credentials-default]\nauthname=root\npassword=%s\n\n'
+                    '[auth-esx-default]\ncredentials=default\n\n'
+                    '[auth-vpx-default]\ncredentials=default\n' % pwd)
+        os.chmod(auth_conf, 0o600)
+        try:
+            cmd = ("LIBVIRT_DEBUG=1 LIBVIRT_AUTH_FILE='%s' "
+                   "virsh --connect '%s' dumpxml '%s' 2>&1"
+                   % (auth_conf, remote_uri, vm_name))
+            result = process.run(cmd, shell=True, ignore_status=True,
+                                 timeout=120)
+            output = result.stdout_text
+        finally:
+            if os.path.exists(auth_conf):
+                os.unlink(auth_conf)
+        has_encryption = ('encryption.data' in output or
+                          'encryption.keySafe' in output)
+        if not has_encryption:
+            test.fail('Pre-check failed: VM does not appear to have '
+                      'encrypted disks')
+        LOG.info('Pre-check passed: VM disk encryption confirmed '
+                 'via VMX config')
+
     def check_result(result, status_error):
         """
         Check virt-v2v command result
@@ -693,6 +723,8 @@ dnf -y install libvirt
                            "expected >= 80" % (vm_name, len(encoded)))
             LOG.info("VM name %r percent-encoded length: %d",
                      vm_name, len(encoded))
+        if 'vmware_encrypted_disk' in checkpoint:
+            check_vmx_encryption()
         if 'cpu_topology' in checkpoint:
             res_cpu_topology = ET.fromstring(raw_dumpxml.stdout_text).find(".//cpu/topology")
             if res_cpu_topology is None:
