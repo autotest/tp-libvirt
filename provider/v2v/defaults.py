@@ -6,6 +6,29 @@ The first matching ESX profile is applied by utils_v2v.set_defaults.
 FIRSTBOOT_TIMEOUT_LINUX = 600
 FIRSTBOOT_TIMEOUT_WINDOWS = 2400
 
+REMOTE_SHELL_DEFAULTS = {
+    "remote_shell_client": "ssh",
+    "remote_shell_port": 22,
+    "remote_shell_prompt": r"^\w:\\.*>\s*$|^\[.*\][\#\$]\s*$",
+}
+
+WINDOWS_GUEST_DEFAULTS = {
+    "shutdown_command": "shutdown /s /f /t 0",
+    "reboot_command": "shutdown /r /f /t 0",
+    "status_test_command": "echo %errorlevel%",
+    "shell_prompt": r"^\w:\\.*>\s*$",
+    "shell_linesep": r"\r\n",
+    "shell_client": "nc",
+    "shell_port": 10022,
+    "file_transfer_client": "rss",
+    "file_transfer_port": 10023,
+    "guest_port_remote_shell": 10022,
+    "guest_port_file_transfer": 10023,
+    "rtc_base": "localtime",
+    "network_query": "ipconfig /all",
+    "restart_network": "ipconfig /renew",
+}
+
 esx_70_vmname_regex = r".*esx7\.0.*"
 esx_80_vmname_regex = r".*esx8\.0.*"
 esx_90_vmname_regex = r".*esx9\.0.*"

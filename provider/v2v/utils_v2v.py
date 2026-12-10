@@ -87,10 +87,29 @@ def set_defaults(test, params, _env):
     if not params["os_type"] in ["windows", "linux"]:
         test.error("Unsupported os_type=%s" % params["os_type"])
 
+    for key, value in defaults.REMOTE_SHELL_DEFAULTS.items():
+        params.setdefault(key, value)
+
+    _WIN_CONN_KEYS = {
+            "shell_client", "shell_port", "file_transfer_client",
+            "file_transfer_port", "shell_prompt", "shell_linesep",
+            "guest_port_remote_shell", "guest_port_file_transfer",
+            "status_test_command",
+    }
+
     if params["os_type"] == "windows":
         default_firstboot_timeout = defaults.FIRSTBOOT_TIMEOUT_WINDOWS
+        for key, value in defaults.WINDOWS_GUEST_DEFAULTS.items():
+            if key in _WIN_CONN_KEYS:
+                params[key] = value
+            else:
+                params.setdefault(key, value)
+        redirs = params.get("redirs", "")
+        if "file_transfer" not in redirs:
+            params["redirs"] = (redirs + " file_transfer").strip()
     else:
         default_firstboot_timeout = defaults.FIRSTBOOT_TIMEOUT_LINUX
+        params.setdefault("status_test_command", "echo $?")
     params.setdefault("v2v_firstboot_timeout", default_firstboot_timeout)
 
     _set_default_vmware(test, params)
