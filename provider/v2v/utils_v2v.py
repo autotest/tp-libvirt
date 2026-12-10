@@ -87,10 +87,33 @@ def set_defaults(test, params, _env):
     if not params["os_type"] in ["windows", "linux"]:
         test.error("Unsupported os_type=%s" % params["os_type"])
 
+    params.setdefault("remote_shell_client", "ssh")
+    params.setdefault("remote_shell_port", 22)
+    params.setdefault("remote_shell_prompt",
+                      r"^\w:\\.*>\s*$|^\[.*\][\#\$]\s*$")
+
     if params["os_type"] == "windows":
         default_firstboot_timeout = defaults.FIRSTBOOT_TIMEOUT_WINDOWS
+        params["shell_client"] = "nc"
+        params["shell_port"] = "10022"
+        params["file_transfer_client"] = "rss"
+        params["file_transfer_port"] = "10023"
+        params["shell_prompt"] = r"^\w:\\.*>\s*$"
+        params["shell_linesep"] = r"\r\n"
+        params["guest_port_remote_shell"] = "10022"
+        params["guest_port_file_transfer"] = "10023"
+        params["status_test_command"] = "echo %errorlevel%"
+        params["shutdown_command"] = "shutdown /s /f /t 0"
+        params["reboot_command"] = "shutdown /r /f /t 0"
+        params["rtc_base"] = "localtime"
+        params["network_query"] = "ipconfig /all"
+        params["restart_network"] = "ipconfig /renew"
+        redirs = params.get("redirs", "")
+        if "file_transfer" not in redirs:
+            params["redirs"] = (redirs + " file_transfer").strip()
     else:
         default_firstboot_timeout = defaults.FIRSTBOOT_TIMEOUT_LINUX
+        params.setdefault("status_test_command", "echo $?")
     params.setdefault("v2v_firstboot_timeout", default_firstboot_timeout)
 
     _set_default_vmware(test, params)
