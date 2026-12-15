@@ -403,22 +403,18 @@ def run(test, params, env):
         pwd = vpx_passwd if src_uri_type != 'esx' else esxi_password
         with tempfile.NamedTemporaryFile(
                 mode='w', prefix='v2v_vmx_auth_', suffix='.conf',
-                dir=data_dir.get_tmp_dir(), delete=False) as f:
+                dir=data_dir.get_tmp_dir()) as f:
             f.write('[credentials-default]\nauthname=root\npassword=%s\n\n'
                     '[auth-esx-default]\ncredentials=default\n\n'
                     '[auth-vpx-default]\ncredentials=default\n' % pwd)
-            auth_conf = f.name
-        os.chmod(auth_conf, 0o600)
-        try:
+            f.flush()
+            os.chmod(f.name, 0o600)
             cmd = ("LIBVIRT_DEBUG=1 LIBVIRT_AUTH_FILE='%s' "
                    "virsh --connect '%s' dumpxml '%s' 2>&1"
-                   % (auth_conf, remote_uri, vm_name))
+                   % (f.name, remote_uri, vm_name))
             result = process.run(cmd, shell=True, ignore_status=True,
                                  timeout=120)
             return result.stdout_text
-        finally:
-            if os.path.exists(auth_conf):
-                os.unlink(auth_conf)
 
     def check_vmx_encryption():
         """
