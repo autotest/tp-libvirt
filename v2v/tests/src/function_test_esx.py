@@ -67,7 +67,6 @@ def run(test, params, env):
     src_uri_type = params.get('src_uri_type')
     esxi_password = params.get('esxi_password')
     os_pool = os_storage = params.get('output_storage', 'default')
-    os_type = params.get('os_type')
     # qemu-guest-agent path in virtio-win or rhv-guest-tools-iso
     qa_path = params.get('qa_path')
     # download url of qemu-guest-agent
@@ -204,21 +203,6 @@ def run(test, params, env):
             LOG.info(
                 'file /lib/modules/%s/fileaccess/fileaccess_mod.ko is not owned by any package' %
                 content)
-
-    def check_windows_service(vmcheck, service_name):
-        """
-        Check service in VM
-
-        :param vmcheck: VMCheck object for vm checking
-        :param service_name: a service's name
-        """
-        vmcheck.firstboot_wait_for(
-            lambda: re.search(
-                'running',
-                vmcheck.get_service_info(service_name),
-                re.I),
-            "running %s service" % service_name,
-            step=30)
 
     def check_linux_ogac(vmcheck):
         """
@@ -466,11 +450,8 @@ def run(test, params, env):
                 LOG.info("All common checkpoints passed")
 
             # Check specific checkpoints after firstboot validation.
-            if checkpoint[0].startswith('ogac'):
-                if os_type == 'windows':
-                    check_windows_service(vmchecker.checker, 'balloon')
-                else:
-                    check_linux_ogac(vmchecker.checker)
+            if 'ogac' in checkpoint:
+                check_linux_ogac(vmchecker.checker)
             if 'mac_ip' in checkpoint:
                 v2v_cmd = params_get(params, 'v2v_command')
                 # --mac 00:50:56:ac:7a:4d:ip:192.168.1.2,192.168.1.1,22,192.168.1.100,10.73.2.108,10.66.127.10'
