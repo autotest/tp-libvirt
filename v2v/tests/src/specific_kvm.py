@@ -63,9 +63,11 @@ def run(test, params, env):
     status_error = 'yes' == params.get('status_error', 'no')
     checkpoint = params.get('checkpoint', '')
     debug_kernel = 'debug_kernel' == checkpoint
-    backup_list = ['fstab_label', 'fstab_uuid',
-                   'blank_2nd_disk', 'only_net', 'only_br',
-                   'ubuntu_usr_partition', 'fstab_double_comma']
+    fstab_customize_checkpoints = [
+        'fstab_double_comma', 'fstab_cdrom', 'fstab_label',
+        'fstab_uuid', 'fstab_sr0', 'fstab_invalid']
+    backup_list = ['blank_2nd_disk', 'only_net', 'only_br',
+                   'ubuntu_usr_partition'] + fstab_customize_checkpoints
     error_list = []
 
     # For VDDK
@@ -567,9 +569,9 @@ def run(test, params, env):
                     log_fail('Seliunx type not match')
             if checkpoint == 'guest_firewalld_status':
                 check_firewalld_status(vmchecker.checker, params[checkpoint])
-            if checkpoint == 'fstab_label':
+            if checkpoint == 'fstab_label' and skip_vm_check != 'yes':
                 check_fstab_label(vmchecker.checker)
-            if checkpoint == 'fstab_uuid':
+            if checkpoint == 'fstab_uuid' and skip_vm_check != 'yes':
                 check_fstab_uuid(vmchecker.checker)
             if checkpoint == 'ubuntu_usr_partition':
                 check_usr_partition(vmchecker.checker)
@@ -719,13 +721,26 @@ def run(test, params, env):
             check_source_efi_xml(params['original_vmxml'], secure_boot=False)
         if checkpoint == 'debian_efi_os_ver_13':
             check_source_efi_xml(params['original_vmxml'], secure_boot=True)
-        if checkpoint == 'fstab_double_comma':
+        if checkpoint in fstab_customize_checkpoints:
             if params.get('backup_image_before_testing') != 'yes':
                 test.error('backup_image_before_testing must be enabled')
             if params.get('restore_image_after_testing') != 'yes':
                 test.error('restore_image_after_testing must be enabled')
-            customize_guest_disk(
-                '--edit /etc/fstab:s/defaults/defaults,,/')
+            fstab_cmds = {
+                'fstab_double_comma':
+                    "--edit /etc/fstab:s/defaults/defaults,,/",
+                'fstab_cdrom':
+                    "--append-line /etc/fstab:'/dev/cdrom /media/CDROM auto exec,nofail 0 0'",
+                'fstab_sr0':
+                    "--append-line /etc/fstab:'/dev/sr0 /media/SR0 auto defaults 0 0'",
+                'fstab_label':
+                    "--append-line /etc/fstab:'LABEL=FAKE_LABEL /mnt/fake ext4 defaults 0 0'",
+                'fstab_uuid':
+                    "--append-line /etc/fstab:'UUID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee /mnt/fake ext4 defaults 0 0'",
+                'fstab_invalid':
+                    "--append-line /etc/fstab:'INVALID_GARBAGE_ENTRY'",
+            }
+            customize_guest_disk(fstab_cmds[checkpoint])
         v2v_result = utils_v2v.v2v_cmd(v2v_params)
         if v2v_params.get('new_name'):
             vm_name = params['main_vm'] = v2v_params['new_name']
