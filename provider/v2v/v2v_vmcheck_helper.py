@@ -707,6 +707,11 @@ class VMChecker(object):
         # Check boottype of the guest
         self.check_vm_boottype()
 
+        # Check ballon service is running
+        self.checker.firstboot_wait_for(
+            lambda: 'running' in self.checker.get_service_info('balloon').lower(),
+            "running balloon service", step=30)
+
         # Check viostor file
         LOG.info("Checking windows viostor info")
         output = self.checker.get_viostor_info()
