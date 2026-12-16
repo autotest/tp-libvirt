@@ -221,6 +221,23 @@ class VMChecker(object):
                 raise
             LOG.debug('Failed to dumpxml: %s', str(e))
 
+    @staticmethod
+    def prepare_cpu(vm_name, params):
+        """Adjust the converted guest's CPU before the validation boot."""
+        # Windows can fail to boot with host-model on some AMD hosts.
+        # https://redhat.atlassian.net/browse/RHEL-299124
+        if params.get('os_type') != 'windows':
+            return
+
+        result = virsh.dumpxml(vm_name, extra='--inactive', ignore_status=False)
+        xml = xml_utils.XMLTreeFile(result.stdout_text.strip())
+        cpu = xml.find('cpu')
+        if cpu is not None and cpu.get('mode') == 'host-model':
+            LOG.info('Switching %s from host-model to host-passthrough', vm_name)
+            cpu.set('mode', 'host-passthrough')
+            xml.write()
+            virsh.define(xml.name, ignore_status=False)
+
     def run(self):
         self.init_vmxml()
         if not self.os_version:

@@ -129,6 +129,7 @@ def run(test, params, env):
 
         LOG.debug("XML info:\n%s", virsh.dumpxml(vm_name))
         vm = env.create_vm("libvirt", "libvirt", vm_name, params, test.bindir)
+        VMChecker.prepare_cpu(vm_name, params)
         vm.start()
 
         # Check all checkpoints after convert
