@@ -115,6 +115,7 @@ def run(test, params, env):
             params['vmchecker'] = vmchecker
             if output_mode == 'libvirt':
                 try:
+                    VMChecker.prepare_cpu(vm_name, params)
                     virsh.start(vm_name, debug=True, ignore_status=False)
                 except Exception as e:
                     test.fail('Start vm failed: %s' % str(e))

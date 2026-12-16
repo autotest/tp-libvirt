@@ -298,6 +298,7 @@ def run(test, params, env):
                 expected_uri = re.findall(r"-oc\s(\S+)", cmd)[0]
                 check_connection(output, expected_uri)
             if output_mode == "libvirt":
+                VMChecker.prepare_cpu(vm_name, params)
                 virsh.start(vm_name, debug=True, ignore_status=False)
             if checkpoint == 'vmx':
                 vmchecker = VMChecker(test, params, env)

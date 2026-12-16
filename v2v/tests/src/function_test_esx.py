@@ -441,6 +441,7 @@ def run(test, params, env):
                 return
 
             if output_mode == 'libvirt':
+                VMChecker.prepare_cpu(params["main_vm"], params)
                 virsh.start(params["main_vm"], debug=True)
 
             # Check guest following the checkpoint document after conversion
