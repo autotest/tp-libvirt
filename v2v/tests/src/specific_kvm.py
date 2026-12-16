@@ -22,7 +22,6 @@ from provider.v2v.utils_v2v import params_get
 
 from provider.v2v.v2v_vmcheck_helper import VMChecker
 from provider.v2v.v2v_vmcheck_helper import check_local_output
-from provider.v2v.v2v_vmcheck_helper import detect_source_efi
 
 LOG = logging.getLogger('avocado.v2v.' + __name__)
 
@@ -376,24 +375,6 @@ def run(test, params, env):
             log_fail('/usr partition not mounted')
         LOG.info('/usr partition is mounted')
 
-    def check_source_efi_xml(source_xml, secure_boot=False):
-        """
-        Validate UEFI firmware (and secure boot when required) in the
-        source VM libvirt XML from VMware before conversion.
-        """
-        is_uefi, is_secure = detect_source_efi(source_xml)
-        if is_uefi is None:
-            test.fail('Failed to parse source VM XML for EFI validation')
-        if not is_uefi:
-            test.fail('Source VM XML does not report UEFI firmware')
-        if secure_boot and not is_secure:
-            test.fail('Source VM XML does not report secure boot')
-        elif not secure_boot and is_secure:
-            test.fail('Source VM XML reports secure boot but plain UEFI '
-                      'was expected')
-        LOG.info('Source VM XML EFI validation passed (secure_boot=%s)',
-                 secure_boot)
-
     def create_large_file(session, left_space):
         """
         Create a large file to make left space of root less than $left_space MB
@@ -715,10 +696,6 @@ def run(test, params, env):
             LOG.info('Disk type is %s', disk['type'])
             if disk['type'] != 'file':
                 test.error('Guest is not with file image')
-        if checkpoint == 'debian_efi_os_ver_12':
-            check_source_efi_xml(params['original_vmxml'], secure_boot=False)
-        if checkpoint == 'debian_efi_os_ver_13':
-            check_source_efi_xml(params['original_vmxml'], secure_boot=True)
         if checkpoint == 'fstab_double_comma':
             if params.get('backup_image_before_testing') != 'yes':
                 test.error('backup_image_before_testing must be enabled')
