@@ -148,6 +148,86 @@ nbdkit -rfv -U - --exportname / \
             if checkpoint == 'vddk_with_delay_close_open_option' and re.search(r'nbdkit.*failed', output):
                 test.fail('fail to test delay-close and delay-open options with vddk plugin')
 
+    def test_nfc_extents():
+        """
+        Check nbdinfo --map with nbdkit nfc plugin reports multiple extents.
+        """
+        import time
+
+        vm_name = params_get(params, "main_vm")
+        if not vm_name:
+            test.error('No VM specified')
+        esx_host = params_get(params, "esx_hostname")
+        esx_password = params_get(params, "esxi_password")
+        vpx_hostname = params_get(params, "vpx_hostname")
+        vpx_password = params_get(params, "vpx_password")
+        vpx_dc = params_get(params, "vpx_dc")
+        passwd_file = params_get(
+            params, "vpx_passwd_file", "/tmp/v2v_vpx_passwd")
+
+        uri = "vpx://root@%s/%s/%s/?no_verify=1" % (
+            vpx_hostname, vpx_dc, esx_host)
+        virsh_inst = utils_v2v.create_virsh_instance(
+            "esx", uri, vpx_hostname, "root", vpx_password)
+        nbdkit_pid = None
+        try:
+            source_files = utils_v2v.get_esx_disk_source_files(
+                vm_name, virsh_inst)
+            disk_file = source_files[0]
+            LOG.info("Disk source file: %s", disk_file)
+
+            with open(passwd_file, 'w') as fd:
+                fd.write(esx_password)
+            nbd_port = 10850
+            nbdkit_cmd = (
+                "nbdkit nfc server=%s user=root password=+%s"
+                " vm=%s file='%s' insecure=1"
+                " -r -f --port %d"
+                % (esx_host, passwd_file, vm_name, disk_file, nbd_port))
+            LOG.info('nbdkit command:\n%s', nbdkit_cmd)
+
+            nbdkit_proc = process.SubProcess(
+                nbdkit_cmd, shell=True)
+            nbdkit_proc.start()
+            nbdkit_pid = nbdkit_proc.get_pid()
+            if not nbdkit_pid:
+                test.error("nbdkit nfc failed to start")
+            for _ in range(30):
+                ret = process.run(
+                    "ss -tlnp | grep -q ':%d '" % nbd_port,
+                    shell=True, ignore_status=True)
+                if ret.exit_status == 0:
+                    break
+                time.sleep(0.5)
+            else:
+                test.error("nbdkit nfc did not start listening on port %d"
+                           % nbd_port)
+
+            map_cmd = "nbdinfo --map nbd://localhost:%d" % nbd_port
+            LOG.info('Running: %s', map_cmd)
+            cmd_result = process.run(
+                map_cmd, shell=True, ignore_status=True, timeout=300)
+            utils_v2v.check_exit_status(cmd_result)
+            output = cmd_result.stdout_text
+            LOG.info('nbdinfo --map output:\n%s', output)
+
+            extent_lines = [
+                line for line in output.strip().splitlines()
+                if re.match(r'^\s*\d+\s+\d+\s+\d+\s+\S+', line)]
+            LOG.info('Found %d extent(s)', len(extent_lines))
+            if len(extent_lines) <= 1:
+                test.fail(
+                    'nbdinfo --map reported only %d extent(s), '
+                    'expected multiple extents for NFC transport'
+                    % len(extent_lines))
+        finally:
+            if nbdkit_pid:
+                try:
+                    os.kill(nbdkit_pid, signal.SIGTERM)
+                except OSError:
+                    pass
+            utils_v2v.close_virsh_instance(virsh_inst)
+
     def test_memory_max_disk_size():
         """
         check case for bz1913740
@@ -1013,5 +1093,7 @@ nbdsh -u nbd+unix:///?socket=/tmp/sock -c 'h.zero (655360, 262144, 0)'
         test_data_plugin_supports_base64_in_format_string()
     elif checkpoint == 'check_data_integrity':
         test_nbd_data_integrity()
+    elif checkpoint == 'nfc_extents':
+        test_nfc_extents()
     else:
         test.error('Not found testcase: %s' % checkpoint)

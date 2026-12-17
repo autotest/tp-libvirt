@@ -1615,6 +1615,32 @@ def get_esx_disk_source_info(vm_name, virsh_instance):
     return disks_info
 
 
+def get_esx_disk_source_files(vm_name, virsh_instance):
+    """
+    Return raw disk source file paths for an ESX VM.
+
+    Returns a list like:
+    ['[datastore-nvme1] vm-name/vm-name.vmdk',
+     '[datastore-nvme1] vm-name/vm-name_1.vmdk']
+
+    :param vm_name: vm's name
+    :param virsh_instance: a virsh instance connected to ESX/VPX
+    """
+    disks = vm_xml.VMXML.get_disk_source_by_expr(
+        vm_name, exprs=["type==file", "device!=cdrom"], virsh_instance=virsh_instance
+    )
+    source_files = []
+    for disk in disks:
+        source = disk.find("source")
+        if source is not None and source.get("file"):
+            source_files.append(source.get("file"))
+    LOG.debug("disk source files for vm %s: %s", vm_name, source_files)
+    if not source_files:
+        raise exceptions.TestError(
+            "No disk source files found for vm %s" % vm_name)
+    return source_files
+
+
 def v2v_supported_option(opt_str):
     """
     Check if an cmd option is supported by v2v
