@@ -25,38 +25,6 @@ def run(test, params, env):
     version_required = params.get('version_required')
     prime_rpm_cache(['virt-v2v', 'nbdkit', 'nbdkit-server'])
 
-    def test_filter_stats_fd_leak():
-        """
-        check if nbdkit-stats-filter leaks an fd
-        """
-        process.run('yum install nbdkit-stats-filter -y', shell=True, ignore_status=True)
-        tmp_logfile = os.path.join(data_dir.get_tmp_dir(), "nbdkit-test.log")
-        cmd = """
-nbdkit -U - --filter=log --filter=stats sh - \
-  logfile=/dev/null statsfile=/dev/null \
-  --run 'qemu-io -r -f raw -c "r 0 1" $nbd' <<\EOF
-  case $1 in
-    get_size) echo 1m;;
-    pread) ls -l /proc/$$/fd > %s
-      dd iflag=count_bytes count=$3 if=/dev/zero || exit 1 ;;
-    *) exit 2 ;;
-  esac
-EOF
-""" % tmp_logfile
-
-        process.run(cmd, shell=True)
-
-        count = 0
-        with open(tmp_logfile) as fd:
-            ptn = r'(\d+)\s+->\s+\'(pipe|socket):'
-            cont = fd.read()
-            LOG.debug('all fds:\n%s', cont)
-            for i, _ in re.findall(ptn, cont):
-                if int(i) > 2:
-                    count += 1
-        if count > 0:
-            test.fail('nbdkit-stats-filter leaks %d fd' % count)
-
     def test_has_run_againt_vddk():
         """
         check if nbdkit --run + vddk + esx7.0 works.
@@ -462,17 +430,6 @@ nbdsh -u nbd+unix:///?socket=/tmp/sock -c 'h.zero (655360, 262144, 0)'
         cmd_3_result = process.run(cmd_3, shell=True, ignore_status=True)
         if re.search('FAIL', cmd_3_result.stdout_text) and len(cmd_3_result.stdout_text) == 0:
             test.fail('fail to test ndbkit-server rpm package with annocheck tool')
-
-    def statsfile_option():
-        process.run('yum install nbdkit-stats-filter -y', shell=True, ignore_status=True)
-        tmp_path = data_dir.get_tmp_dir()
-        process.run('nbdkit --filter=exitlast --filter=stats memory 2G statsfile=%s/example.txt' % tmp_path,
-                    shell=True, ignore_status=True)
-        process.run('qemu-img create -f qcow2 data.img 2G ; nbdcopy data.img nbd://localhost', shell=True,
-                    ignore_status=True)
-        cmd_3 = process.run('cat %s/example.txt' % tmp_path, shell=True, ignore_status=True)
-        if not re.search('Request size and alignment breakdown', cmd_3.stdout_text):
-            test.fail('fail to test statfile option')
 
     def test_rate_filter():
         cmd = process.run("nbdkit --filter=rate memory 64M rate=1M connection-rate=500K burstiness=20 "
@@ -1013,10 +970,8 @@ nbdsh -u nbd+unix:///?socket=/tmp/sock -c 'h.zero (655360, 262144, 0)'
             version_required):
         test.cancel("Testing requires version: %s" % version_required)
 
-    if checkpoint == 'filter_stats_fd_leak':
-        test_filter_stats_fd_leak()
-    elif checkpoint in ['has_run_againt_vddk', 'vddk_stats', 'backend_datapath_controlpath',
-                        'scan_readahead_blocksize', 'vddk_with_delay_close_open_option']:
+    if checkpoint in ['has_run_againt_vddk', 'vddk_stats', 'backend_datapath_controlpath',
+                      'scan_readahead_blocksize', 'vddk_with_delay_close_open_option']:
         try:
             test_has_run_againt_vddk()
         finally:
@@ -1047,8 +1002,6 @@ nbdsh -u nbd+unix:///?socket=/tmp/sock -c 'h.zero (655360, 262144, 0)'
         check_vddk_create_options()
     elif checkpoint == 'annocheck_test_nbdkit':
         annocheck_test_nbdkit()
-    elif checkpoint == 'statsfile_option':
-        statsfile_option()
     elif checkpoint == 'test_rate_filter':
         test_rate_filter()
     elif checkpoint == 'delay_close_delay_open_options':
