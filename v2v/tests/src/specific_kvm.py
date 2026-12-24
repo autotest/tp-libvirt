@@ -62,9 +62,11 @@ def run(test, params, env):
     status_error = 'yes' == params.get('status_error', 'no')
     checkpoint = params.get('checkpoint', '')
     debug_kernel = 'debug_kernel' == checkpoint
-    backup_list = ['fstab_label', 'fstab_uuid',
-                   'blank_2nd_disk', 'only_net', 'only_br',
-                   'ubuntu_usr_partition', 'fstab_double_comma']
+    fstab_customize_checkpoints = [
+        'fstab_double_comma', 'fstab_cdrom', 'fstab_label',
+        'fstab_uuid', 'fstab_sr0', 'fstab_invalid']
+    backup_list = ['blank_2nd_disk', 'only_net', 'only_br',
+                   'ubuntu_usr_partition'] + fstab_customize_checkpoints
     error_list = []
 
     # For VDDK
@@ -345,13 +347,46 @@ def run(test, params, env):
                          (mount_point, device))
         LOG.info('All fstab UUID entries verified successfully')
 
-    def customize_guest_disk(customize_cmd):
+    def get_guest_disk_path():
         vmxml_obj = vm_xml.VMXML.new_from_inactive_dumpxml(vm_name)
         disks = vmxml_obj.get_disk_all_by_expr('device==disk')
-        disk_path = list(disks.values())[0].find('source').get('file')
+        return list(disks.values())[0].find('source').get('file')
+
+    def customize_guest_disk(customize_cmd):
+        disk_path = get_guest_disk_path()
         cmd = 'virt-customize -a %s %s' % (disk_path, customize_cmd)
         LOG.info('Customizing guest disk: %s', cmd)
         process.run(cmd, timeout=300)
+
+    def setup_fstab_label():
+        disk_path = get_guest_disk_path()
+        label = 'V2VROOT'
+        gf_cmd = "guestfish add %s : run : inspect-os"
+        result = process.run(gf_cmd % disk_path, timeout=300)
+        root_dev = result.stdout_text.strip()
+        LOG.info('Root device: %s', root_dev)
+        gf_cmd = ("guestfish add %s : run : set-label %s %s" %
+                  (disk_path, root_dev, label))
+        process.run(gf_cmd, timeout=300)
+        LOG.info('Set label %s on %s', label, root_dev)
+        customize_guest_disk(
+            "--edit '/etc/fstab:s|^\\S+(\\s+/\\s)|LABEL=%s$1|'"
+            % label)
+        result = process.run(
+            'virt-cat -a %s /etc/fstab' % disk_path, timeout=300)
+        if 'LABEL=%s' % label not in result.stdout_text:
+            test.error('Failed to replace UUID= with LABEL= in fstab')
+        LOG.info('Post-edit fstab:\n%s', result.stdout_text)
+
+    def verify_fstab_uuid():
+        disk_path = get_guest_disk_path()
+        result = process.run(
+            'virt-cat -a %s /etc/fstab' % disk_path, timeout=300)
+        fstab = result.stdout_text
+        LOG.info('Pre-conversion fstab:\n%s', fstab)
+        if not re.search(r'^UUID=', fstab, re.MULTILINE):
+            test.error('Guest fstab does not contain any UUID= entries')
+        LOG.info('Confirmed UUID= entries present in fstab')
 
     def check_fstab_double_comma(checker):
         session = checker.session
@@ -697,13 +732,27 @@ def run(test, params, env):
             LOG.info('Disk type is %s', disk['type'])
             if disk['type'] != 'file':
                 test.error('Guest is not with file image')
-        if checkpoint == 'fstab_double_comma':
+        if checkpoint in fstab_customize_checkpoints:
             if params.get('backup_image_before_testing') != 'yes':
                 test.error('backup_image_before_testing must be enabled')
             if params.get('restore_image_after_testing') != 'yes':
                 test.error('restore_image_after_testing must be enabled')
-            customize_guest_disk(
-                '--edit /etc/fstab:s/defaults/defaults,,/')
+            fstab_cmds = {
+                'fstab_double_comma':
+                    "--edit /etc/fstab:s/defaults/defaults,,/",
+                'fstab_cdrom':
+                    "--append-line /etc/fstab:'/dev/cdrom /media/CDROM auto exec,nofail 0 0'",
+                'fstab_sr0':
+                    "--append-line /etc/fstab:'/dev/sr0 /media/SR0 auto defaults 0 0'",
+                'fstab_invalid':
+                    "--append-line /etc/fstab:'INVALID_GARBAGE_ENTRY'",
+            }
+            if checkpoint == 'fstab_label':
+                setup_fstab_label()
+            elif checkpoint == 'fstab_uuid':
+                verify_fstab_uuid()
+            elif checkpoint in fstab_cmds:
+                customize_guest_disk(fstab_cmds[checkpoint])
         v2v_result = utils_v2v.v2v_cmd(v2v_params)
         if v2v_params.get('new_name'):
             vm_name = params['main_vm'] = v2v_params['new_name']
